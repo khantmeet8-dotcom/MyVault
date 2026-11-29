@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="./manifest.webmanifest"><title>PWA check</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:16px;background:#f6f8fc;color:#1f2430}h1{font-size:19px;margin:0 0 12px}
+.r{background:#fff;border-radius:12px;padding:10px 12px;margin:8px 0;border-left:6px solid #bbb;word-break:break-word}
+.ok{border-color:#30a46c}.bad{border-color:#d93025}.wait{border-color:#f4b400}small{display:block;color:#6b7385}
+button{padding:10px 16px;border:0;border-radius:999px;background:#1a73e8;color:#fff;font-weight:600;margin-top:8px}</style></head><body>
+<h1>Install check</h1><div id="out"></div><button onclick="location.reload()">Run again</button>
+<script>
+const out=document.getElementById('out');
+function row(t,s,d){const e=document.createElement('div');e.className='r '+s;e.innerHTML='<b>'+t+'</b>'+(d?'<small>'+d+'</small>':'');out.appendChild(e);return e}
+function set(e,t,s,d){e.className='r '+s;e.innerHTML='<b>'+t+'</b>'+(d?'<small>'+d+'</small>':'')}
+(async()=>{
+ row('Address',location.protocol==='https:'||location.hostname==='localhost'?'ok':'bad',location.href+(location.protocol==='https:'?'':'  → must be https'));
+ row('Browser','ok',navigator.userAgent);
+ const sa=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ row('Opened as installed app?',sa?'bad':'ok',sa?'Yes – install button is hidden by design':'No (normal browser tab)');
+ // manifest
+ let man=null;const m=row('Manifest','wait','checking…');
+ try{const r=await fetch('./manifest.webmanifest',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);man=await r.json();
+  const miss=['name','start_url','display','icons'].filter(k=>!man[k]);
+  set(m,'Manifest',miss.length?'bad':'ok',miss.length?'missing: '+miss.join(', '):'loaded: '+man.name+', display='+man.display+', start_url='+man.start_url)}
+ catch(e){set(m,'Manifest','bad','Cannot load ./manifest.webmanifest → '+e.message+' (file not uploaded or wrong place)')}
+ // icons
+ if(man&&man.icons){for(const ic of man.icons){const e=row('Icon '+ic.sizes,'wait',ic.src);
+  try{const u=new URL(ic.src,location.href);const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
+   const b=await createImageBitmap(await r.blob());set(e,'Icon '+ic.sizes+' ('+ic.purpose+')',(b.width+'x'+b.height)===ic.sizes?'ok':'bad','real size '+b.width+'x'+b.height+' — '+u.pathname)}
+  catch(err){set(e,'Icon '+ic.sizes,'bad',ic.src+' → '+err.message+' (missing file)')}}
+  const has=s=>man.icons.some(i=>i.sizes===s&&/any/.test(i.purpose||'any'));
+  row('192 + 512 icons declared',has('192x192')&&has('512x512')?'ok':'bad')}
+ // service worker
+ const sw=row('Service worker','wait','checking…');
+ if(!('serviceWorker' in navigator))set(sw,'Service worker','bad','not supported in this browser');
+ else{try{const regs=await navigator.serviceWorker.getRegistrations();
+  const r=await fetch('./sw.js',{cache:'no-store'});
+  if(!r.ok)set(sw,'Service worker','bad','Cannot load ./sw.js → HTTP '+r.status+' (file not uploaded)');
+  else set(sw,'Service worker',regs.length?'ok':'wait',regs.length?regs.map(x=>(x.active?'active':'not active yet')+' — '+((x.active||x.waiting||x.installing||{}).scriptURL||'')).join('<br>'):'sw.js loads, but nothing registered yet — open the main app page once, then run this again')}
+  catch(e){set(sw,'Service worker','bad',e.message)}}
+ // install event
+ const ip=row('Browser install event','wait','waiting up to 8 seconds…');
+ let fired=false;addEventListener('beforeinstallprompt',e=>{fired=true;set(ip,'Browser install event','ok','Fired — browser says this app is installable')});
+ if(navigator.getInstalledRelatedApps)try{const a=await navigator.getInstalledRelatedApps();if(a.length)row('Already installed','bad','Chrome says this app is already installed — uninstall it first to see the button')}catch(e){}
+ setTimeout(()=>{if(!fired)set(ip,'Browser install event','bad','Did not fire. If every row above is green, Chrome is blocking it: already installed, dismissed install before, or private/other browser. Try Chrome menu ⋮ → Settings → Site settings → clear this site, then reopen the main page and wait 10 s.')},8000);
+})();
+</script></body></html>
